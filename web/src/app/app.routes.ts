@@ -2,6 +2,7 @@ import { Routes } from '@angular/router';
 import { LayoutComponent } from './layout/layout.component';
 import { authGuard } from './core/guards/auth.guard';
 import { roleGuard, dashboardAccessGuard } from './core/guards/role.guard';
+import { projectEditSessionGuard } from './core/guards/project-edit-session.guard';
 
 /**
  * Root route configuration.
@@ -142,7 +143,7 @@ export const routes: Routes = [
         // Widened from admin-only: unit_admin and center_rep can also reach
         // the edit form (the form itself gates which fields they can change
         // and, for center_rep, scopes editing to projects in their own center).
-        canActivate: [roleGuard('admin', 'unit_admin', 'center_rep')],
+        canActivate: [roleGuard('admin', 'unit_admin', 'center_rep'), projectEditSessionGuard],
       },
 
       // ----------------------------------------------------------------

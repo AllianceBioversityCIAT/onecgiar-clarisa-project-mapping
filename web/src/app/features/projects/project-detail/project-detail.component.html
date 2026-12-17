@@ -130,6 +130,14 @@
     </div>
   </div>
 
+  <!-- Mapping session concluded: explains why Edit Metadata is missing for non-admins -->
+  @if (showSessionClosedNotice()) {
+    <div class="session-closed-banner" role="status">
+      <i class="pi pi-lock session-closed-banner__icon"></i>
+      <p class="session-closed-banner__text">{{ sessionClosedNotice }}</p>
+    </div>
+  }
+
   <div class="detail-grid">
     <!-- ---------------------------------------------------------------- -->
     <!-- General Info                                                      -->
