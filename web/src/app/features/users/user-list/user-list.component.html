@@ -38,6 +38,19 @@
     />
   </p-iconfield>
 
+  <!-- Role filter -->
+  <p-select
+    [options]="roleFilterOptions"
+    optionLabel="label"
+    optionValue="value"
+    placeholder="Role"
+    [showClear]="true"
+    [ngModel]="roleFilter()"
+    (ngModelChange)="roleFilter.set($event)"
+    styleClass="filter-select"
+    appendTo="body"
+  />
+
   <!-- Linked entity type filter -->
   <p-select
     [options]="linkedEntityOptions"
