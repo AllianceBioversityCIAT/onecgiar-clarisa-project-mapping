@@ -244,6 +244,9 @@ export class UserListComponent implements OnInit, OnDestroy {
   // -------------------------------------------------------------------------
 
   readonly roleOptions: RoleOption[] = [
+    // `null` = no role: a read-only regular user. Lets an admin demote an
+    // existing admin / rep without deactivating the account.
+    { label: 'Regular user (no role)', value: null },
     { label: 'Admin', value: 'admin' },
     { label: 'Workflow Admin', value: 'workflow_admin' },
     { label: 'Unit Admin', value: 'unit_admin' },
@@ -453,6 +456,9 @@ export class UserListComponent implements OnInit, OnDestroy {
       // Only include centerIds when role is center_rep (backend ignores it for
       // other roles, but be explicit to avoid accidentally clearing assignments)
       ...(formValue.role === 'center_rep' ? { centerIds: this.editCenterIds() } : {}),
+      // Demoting to a regular user (no role): explicitly clear any program /
+      // center memberships so the account keeps no leftover linked entity.
+      ...(formValue.role == null ? { programIds: null, centerIds: [] } : {}),
       ...namePatch,
     };
     this.saving.set(true);
