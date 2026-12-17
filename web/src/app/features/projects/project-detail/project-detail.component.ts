@@ -24,6 +24,8 @@ import { ProjectsService } from '../services/projects.service';
 import { ProjectsExportService } from '../services/projects-export.service';
 import { MappingsService } from '../../mappings/services/mappings.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { SettingsService } from '../../admin/settings/settings.service';
+import { MAPPING_SESSION_CLOSED_NOTICE } from '../../../core/constants/mapping-session.constants';
 import { Project } from '../models/project.model';
 import { AllocationSummary, Mapping } from '../../mappings/models/mapping.model';
 
@@ -71,6 +73,7 @@ export class ProjectDetailComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly projectsService = inject(ProjectsService);
+  private readonly settingsService = inject(SettingsService);
 
   /**
    * True when the user arrived here by navigating from the projects list
@@ -162,7 +165,10 @@ export class ProjectDetailComponent implements OnInit {
    * PATCH /projects/:id/metadata.
    */
   readonly canEditMetadata = computed(() => {
-    if (this.isAdmin() || this.isUnitAdmin()) return true;
+    if (this.isAdmin()) return true;
+    // Mapping session closed: non-admins can no longer edit project info.
+    if (this.sessionClosed()) return false;
+    if (this.isUnitAdmin()) return true;
     if (!this.isCenterRep()) return false;
     const proj = this.project();
     // Scope by the active center (matches the view guard above and the
@@ -175,6 +181,26 @@ export class ProjectDetailComponent implements OnInit {
   // -----------------------------------------------------------------------
   // State
   // -----------------------------------------------------------------------
+
+  /** True when the admin has concluded the mapping session (freezes non-admin edits). */
+  readonly sessionClosed = signal(false);
+
+  /** Approved notice text shown in the session-closed banner. */
+  readonly sessionClosedNotice = MAPPING_SESSION_CLOSED_NOTICE;
+
+  /**
+   * True when the closed session is the only reason this user has no edit
+   * button — i.e. they'd be allowed to edit were it open. Drives the notice.
+   */
+  readonly showSessionClosedNotice = computed(() => {
+    if (!this.sessionClosed() || this.isAdmin()) return false;
+    if (this.isUnitAdmin()) return true;
+    const proj = this.project();
+    const centerId = this.authService.effectiveCenterId();
+    return (
+      this.isCenterRep() && !!proj && centerId !== null && proj.center?.id === centerId
+    );
+  });
 
   /** The loaded project, or null while loading / on error. */
   readonly project = signal<Project | null>(null);
@@ -266,6 +292,18 @@ export class ProjectDetailComponent implements OnInit {
     }
     // Route params are always strings — coerce to integer before service calls.
     this.loadProject(Number(raw));
+    this.loadSessionState();
+  }
+
+  /**
+   * Reads the mapping-session kill switch once. Fails open on error: the
+   * edit button stays and the backend (403 MAPPING_SESSION_CLOSED) decides.
+   */
+  private loadSessionState(): void {
+    this.settingsService.getSettings().subscribe({
+      next: (s) => this.sessionClosed.set(!!s.mappingSessionClosed),
+      error: () => this.sessionClosed.set(false),
+    });
   }
 
   // -----------------------------------------------------------------------

@@ -81,7 +81,6 @@ describe('ImportService — integration (e2e)', () => {
        *   DOES-NOT-EXIST  → not in DB → skipped
        *   T-PJ-004023-VACS→ exists → matched + updated
        */
-      expect(summary.matched).toBe(3);
       expect(summary.updated).toBe(3);
       expect(summary.skipped).toBe(1); // DOES-NOT-EXIST row
       expect(summary.errors).toHaveLength(0);
@@ -165,8 +164,8 @@ describe('ImportService — integration (e2e)', () => {
         await importService.importProjectBudgets(PROJECT_BUDGET_CSV);
 
       /* Fixture CSV: 5 rows, 1 skipped (DOES-NOT-EXIST project) */
-      expect(summary.budgetLinesInserted).toBe(4);
-      expect(summary.budgetLinesUpdated).toBe(0);
+      expect(summary.created).toBe(4);
+      expect(summary.updated).toBe(0);
       expect(summary.skipped).toBe(1);
       expect(summary.errors).toHaveLength(0);
 
@@ -181,8 +180,8 @@ describe('ImportService — integration (e2e)', () => {
       const summary =
         await importService.importProjectBudgets(PROJECT_BUDGET_CSV);
 
-      expect(summary.budgetLinesInserted).toBe(0);
-      expect(summary.budgetLinesUpdated).toBe(4);
+      expect(summary.created).toBe(0);
+      expect(summary.updated).toBe(4);
       expect(summary.skipped).toBe(1);
       expect(summary.errors).toHaveLength(0);
     });

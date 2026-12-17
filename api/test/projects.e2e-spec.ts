@@ -14,6 +14,7 @@ import { AppModule } from '../src/app.module';
 import { NatureOfFunder } from '../src/modules/projects/enums/nature-of-funder.enum';
 import { ProjectCategory } from '../src/modules/projects/enums/project-category.enum';
 import { CspFlag } from '../src/modules/projects/enums/csp-flag.enum';
+import { UserRole } from '../src/modules/users/enums/user-role.enum';
 
 /** The center and admin user IDs that exist in the seeded DB. */
 const SEED_CENTER_ID = 1;
@@ -180,7 +181,7 @@ describe('Projects — integration (e2e)', () => {
   });
 
   /* ------------------------------------------------------------------ */
-  /* PATCH /api/projects/:id — partial scalar update (csp fields only)  */
+  /* PATCH /api/projects/:id — partial scalar update                    */
   /* ------------------------------------------------------------------ */
 
   describe('PATCH /api/projects/:id — partial scalar update', () => {
@@ -202,27 +203,44 @@ describe('Projects — integration (e2e)', () => {
       projectId = (res.body as { id: number }).id;
     });
 
-    it('updates only csp and cspNonCollectionReason without touching other fields', async () => {
+    it('updates only the supplied scalar field without touching other fields', async () => {
       const patchRes = await request(app.getHttpServer())
+        .patch(`/api/projects/${projectId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ description: 'Partial update — description only' })
+        .expect(200);
+
+      const updated = patchRes.body as {
+        description: string;
+        csp: string;
+        name: string;
+        totalBudget: string;
+      };
+      expect(updated.description).toBe('Partial update — description only');
+      /* Other fields must be unchanged */
+      expect(updated.name).toBe('CSP Patch Target');
+      expect(Number(updated.totalBudget)).toBe(100000);
+      expect(updated.csp).toBe(CspFlag.YES);
+    });
+
+    /* csp / cspNonCollectionReason are Anaplan-sourced: UpdateProjectDto
+     * omits them, so the admin PATCH must reject the payload outright —
+     * only a CSV import may overwrite them. */
+    it('rejects Anaplan-sourced csp fields with 400 and leaves them unchanged', async () => {
+      await request(app.getHttpServer())
         .patch(`/api/projects/${projectId}`)
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
           csp: CspFlag.NO,
           cspNonCollectionReason: 'Budget ceiling reached',
         })
-        .expect(200);
+        .expect(400);
 
-      const updated = patchRes.body as {
-        csp: string;
-        cspNonCollectionReason: string;
-        name: string;
-        totalBudget: string;
-      };
-      expect(updated.csp).toBe(CspFlag.NO);
-      expect(updated.cspNonCollectionReason).toBe('Budget ceiling reached');
-      /* Other fields must be unchanged */
-      expect(updated.name).toBe('CSP Patch Target');
-      expect(Number(updated.totalBudget)).toBe(100000);
+      const getRes = await request(app.getHttpServer())
+        .get(`/api/projects/${projectId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      expect((getRes.body as { csp: string }).csp).toBe(CspFlag.YES);
     });
   });
 
@@ -316,6 +334,133 @@ describe('Projects — integration (e2e)', () => {
       expect(Number(byAccount['Equipment'].amount)).toBe(15000); // unchanged
       expect(Number(byAccount['Consultants'].amount)).toBe(30000); // inserted
       expect(byAccount['Travel']).toBeUndefined(); // deleted
+    });
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* PATCH /api/projects/:id/metadata — mapping session closed          */
+  /*                                                                    */
+  /* Closing the annual mapping session (system_settings.               */
+  /* mapping_session_closed) freezes project-info edits for center_rep  */
+  /* and unit_admin; admin keeps editing. Reopening restores access.    */
+  /* ------------------------------------------------------------------ */
+
+  describe('PATCH /api/projects/:id/metadata — mapping session closed', () => {
+    const CENTER_REP_EMAIL = 'projects-e2e-center@codeobia.com';
+    const UNIT_ADMIN_EMAIL = 'projects-e2e-unit@codeobia.com';
+
+    let projectId: number;
+    let centerToken: string;
+    let unitAdminToken: string;
+
+    /** Flips the singleton kill switch. */
+    async function setSessionClosed(closed: boolean): Promise<void> {
+      await dataSource.query(
+        `UPDATE system_settings SET mapping_session_closed = ?`,
+        [closed ? 1 : 0],
+      );
+    }
+
+    /** Issues a dev-token JWT for the given email. */
+    async function getToken(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .get(`/api/auth/dev-token?email=${encodeURIComponent(email)}`)
+        .expect(200);
+      return (res.body as { accessToken: string }).accessToken;
+    }
+
+    /**
+     * Promotes a dev-created user to the given role/center (mirrors the
+     * negotiation / projects-export e2e helpers), including the
+     * user_centers junction row a center_rep's JWT `centerIds` is built from.
+     */
+    async function promoteUser(
+      email: string,
+      role: UserRole,
+      centerId: number | null,
+    ): Promise<void> {
+      await dataSource.query(
+        `UPDATE users SET role = ?, center_id = ?, is_active = 1 WHERE email = ?`,
+        [role, centerId, email],
+      );
+      if (role === UserRole.CENTER_REP && centerId !== null) {
+        const rows = await dataSource.query<{ id: number }[]>(
+          `SELECT id FROM users WHERE email = ?`,
+          [email],
+        );
+        await dataSource.query(
+          `INSERT IGNORE INTO user_centers (user_id, center_id, sort_order) VALUES (?, ?, 0)`,
+          [rows[0].id, centerId],
+        );
+      }
+    }
+
+    /** Sends a minimal valid metadata edit as the given bearer. */
+    function patchMetadata(token: string, summary: string) {
+      return request(app.getHttpServer())
+        .patch(`/api/projects/${projectId}/metadata`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ summary, justification: 'mapping-session e2e check' });
+    }
+
+    beforeAll(async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/projects')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          code: `${CODE_PREFIX}SESSION-META`,
+          name: 'Mapping Session Metadata Target',
+          totalBudget: 100000,
+          centerId: SEED_CENTER_ID,
+        })
+        .expect(201);
+      projectId = (res.body as { id: number }).id;
+
+      /* dev-token upserts the user row; promote, then re-issue so the
+       * JWT carries the new role/centerIds. */
+      await getToken(CENTER_REP_EMAIL);
+      await getToken(UNIT_ADMIN_EMAIL);
+      await promoteUser(CENTER_REP_EMAIL, UserRole.CENTER_REP, SEED_CENTER_ID);
+      await promoteUser(UNIT_ADMIN_EMAIL, UserRole.UNIT_ADMIN, null);
+      centerToken = await getToken(CENTER_REP_EMAIL);
+      unitAdminToken = await getToken(UNIT_ADMIN_EMAIL);
+
+      await setSessionClosed(true);
+    });
+
+    afterAll(async () => {
+      // Always reopen — a leaked "closed" row would fail every later suite.
+      await setSessionClosed(false);
+    });
+
+    it('rejects center_rep with 403 MAPPING_SESSION_CLOSED', async () => {
+      const res = await patchMetadata(centerToken, 'center edit').expect(403);
+      expect((res.body as { code?: string }).code).toBe(
+        'MAPPING_SESSION_CLOSED',
+      );
+    });
+
+    it('rejects unit_admin with 403 MAPPING_SESSION_CLOSED', async () => {
+      const res = await patchMetadata(unitAdminToken, 'unit edit').expect(403);
+      expect((res.body as { code?: string }).code).toBe(
+        'MAPPING_SESSION_CLOSED',
+      );
+    });
+
+    it('still lets admin edit project info', async () => {
+      const res = await patchMetadata(adminToken, 'admin edit').expect(200);
+      expect((res.body as { summary?: string }).summary).toBe('admin edit');
+    });
+
+    it('lets center_rep edit again once the session is reopened', async () => {
+      await setSessionClosed(false);
+      const res = await patchMetadata(
+        centerToken,
+        'center edit reopened',
+      ).expect(200);
+      expect((res.body as { summary?: string }).summary).toBe(
+        'center edit reopened',
+      );
     });
   });
 });

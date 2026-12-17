@@ -19,6 +19,8 @@ import { ProjectsExportService } from './services/projects-export.service';
 import { ProjectExclusionService } from './services/project-exclusion.service';
 import { ProjectsController } from './projects.controller';
 import { AuditModule } from '../audit/audit.module';
+import { SettingsModule } from '../settings/settings.module';
+import { ProjectInfoSessionGuard } from '../../common/guards/project-info-session.guard';
 
 /**
  * Feature module encapsulating all project-related functionality.
@@ -55,8 +57,16 @@ import { AuditModule } from '../audit/audit.module';
       TocOutcome,
     ]),
     AuditModule,
+    // Supplies SettingsService to ProjectInfoSessionGuard (freezes
+    // non-admin project-info edits once the mapping session is closed).
+    SettingsModule,
   ],
-  providers: [ProjectsService, ProjectsExportService, ProjectExclusionService],
+  providers: [
+    ProjectsService,
+    ProjectsExportService,
+    ProjectExclusionService,
+    ProjectInfoSessionGuard,
+  ],
   controllers: [ProjectsController],
   exports: [ProjectsService, ProjectExclusionService],
 })

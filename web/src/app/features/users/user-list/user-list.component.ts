@@ -134,6 +134,12 @@ export class UserListComponent implements OnInit, OnDestroy {
    */
   readonly linkedEntityFilter = signal<'program' | 'center' | 'none' | null>(null);
 
+  /**
+   * Role filter. `null` = any role; `'none'` keeps users with no role
+   * (regular users) — a sentinel because `null` already means "no filter".
+   */
+  readonly roleFilter = signal<NonNullable<User['role']> | 'none' | null>(null);
+
   /** Selected program id filter (null = any). */
   readonly programFilter = signal<number | null>(null);
 
@@ -161,12 +167,17 @@ export class UserListComponent implements OnInit, OnDestroy {
     const q = this.searchText().toLowerCase().trim();
     const includeInactive = this.showInactive();
     const entityType = this.linkedEntityFilter();
+    const role = this.roleFilter();
     const programId = this.programFilter();
     const centerId = this.centerFilter();
 
     return this.users().filter((u) => {
       // Active filter: hide inactive users unless the toggle is on
       if (!includeInactive && !u.isActive) return false;
+
+      // Role filter ('none' = users with no role assigned)
+      if (role === 'none' && u.role != null) return false;
+      if (role !== null && role !== 'none' && u.role !== role) return false;
 
       // Linked-entity type filter
       if (entityType === 'program' && !u.program) return false;
@@ -193,6 +204,7 @@ export class UserListComponent implements OnInit, OnDestroy {
   readonly hasActiveFilters = computed(
     () =>
       !!this.searchText().trim() ||
+      this.roleFilter() !== null ||
       this.linkedEntityFilter() !== null ||
       this.programFilter() !== null ||
       this.centerFilter() !== null,
@@ -244,12 +256,24 @@ export class UserListComponent implements OnInit, OnDestroy {
   // -------------------------------------------------------------------------
 
   readonly roleOptions: RoleOption[] = [
+    // `null` = no role: a read-only regular user. Lets an admin demote an
+    // existing admin / rep without deactivating the account.
+    { label: 'Regular user (no role)', value: null },
     { label: 'Admin', value: 'admin' },
     { label: 'Workflow Admin', value: 'workflow_admin' },
     { label: 'Unit Admin', value: 'unit_admin' },
     { label: 'Program Rep', value: 'program_rep' },
     { label: 'Center Rep', value: 'center_rep' },
   ];
+
+  /**
+   * Options for the role filter Select — the same roles as the dialogs, with
+   * the no-role entry mapped to the `'none'` sentinel.
+   */
+  readonly roleFilterOptions = this.roleOptions.map((o) => ({
+    label: o.label,
+    value: o.value ?? ('none' as const),
+  }));
 
   /** Options for the "Linked entity" filter Select. */
   readonly linkedEntityOptions: { label: string; value: 'program' | 'center' | 'none' }[] = [
@@ -453,6 +477,9 @@ export class UserListComponent implements OnInit, OnDestroy {
       // Only include centerIds when role is center_rep (backend ignores it for
       // other roles, but be explicit to avoid accidentally clearing assignments)
       ...(formValue.role === 'center_rep' ? { centerIds: this.editCenterIds() } : {}),
+      // Demoting to a regular user (no role): explicitly clear any program /
+      // center memberships so the account keeps no leftover linked entity.
+      ...(formValue.role == null ? { programIds: null, centerIds: [] } : {}),
       ...namePatch,
     };
     this.saving.set(true);
@@ -630,6 +657,7 @@ export class UserListComponent implements OnInit, OnDestroy {
   /** Reset every filter back to its default. */
   clearFilters(): void {
     this.searchText.set('');
+    this.roleFilter.set(null);
     this.linkedEntityFilter.set(null);
     this.programFilter.set(null);
     this.centerFilter.set(null);

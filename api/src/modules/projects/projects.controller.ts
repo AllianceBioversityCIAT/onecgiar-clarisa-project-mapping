@@ -39,6 +39,7 @@ import { ProjectSuggestedQueryDto } from './dto/project-suggested-query.dto';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { UserRole } from '../users/enums/user-role.enum';
+import { ProjectInfoSessionGuard } from '../../common/guards/project-info-session.guard';
 import { User } from '../users/entities/user.entity';
 
 /**
@@ -304,6 +305,9 @@ export class ProjectsController {
    */
   @Patch(':id/metadata')
   @Roles(UserRole.ADMIN, UserRole.UNIT_ADMIN, UserRole.CENTER_REP)
+  // Frozen for center_rep + unit_admin once the mapping session is closed;
+  // admin keeps editing (see ProjectInfoSessionGuard).
+  @UseGuards(ProjectInfoSessionGuard)
   @ApiOperation({
     summary:
       'Update a constrained subset of project metadata (admin, unit_admin, center_rep — center_rep limited to own center)',
@@ -315,7 +319,8 @@ export class ProjectsController {
   @ApiResponse({
     status: 403,
     description:
-      'Forbidden — requires admin, unit_admin, or center_rep (own-center only)',
+      'Forbidden — requires admin, unit_admin, or center_rep (own-center only); ' +
+      'or `{ code: "MAPPING_SESSION_CLOSED" }` for non-admin callers while the mapping session is closed',
   })
   @ApiResponse({ status: 404, description: 'Project not found' })
   updateMetadata(

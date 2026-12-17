@@ -65,6 +65,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     createdBy: {} as any,
     benefitCountries: [],
     implementationCountries: [],
+    negotiationLocked: false,
     isBenefitGlobal: false,
     isImplementationGlobal: false,
     budgets: [],
@@ -79,7 +80,9 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
-  };
+    // Minimal fixture: optional entity columns not exercised by these tests
+    // are intentionally left out, hence the cast.
+  } as Project;
 }
 
 describe('ProjectsService', () => {
